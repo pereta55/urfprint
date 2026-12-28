@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+.idea/
+*.iml
+local.properties
+
+# signing: never commit
+key.properties
+*.jks
+*.keystore
+
+# third-party reference sources (two are GPLv3), see README for upstream links
+research/

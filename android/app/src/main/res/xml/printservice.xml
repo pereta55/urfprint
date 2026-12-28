@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<print-service xmlns:android="http://schemas.android.com/apk/res/android">
+    <vendor>urfprint</vendor>
+    <version>0.1.0</version>
+
+    <add-printers-activity>
+        <activity android:name=".AddPrinterActivity" />
+    </add-printers-activity>
+
+    <settings-activity>
+        <activity android:name=".SettingsActivity" />
+    </settings-activity>
+</print-service>
