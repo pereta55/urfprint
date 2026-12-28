@@ -1,5 +1,6 @@
 package dev.urfprint.core
 
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 
 /**
@@ -21,6 +22,9 @@ import java.io.OutputStream
  * 0x81..0xFF  copy the next (257-n) pixels verbatim   (n = 129..255 => 128..2 pixels)
  * ```
  * A literal run therefore has length 2..128; a single literal pixel is emitted as a repeat.
+ *
+ * Pages can be written row by row ([beginPage], [writeRow], [endPage]), so a caller never needs a
+ * whole page in memory: A4 at 600 dpi is 35 Mpx.
  */
 class UrfEncoder(
     private val out: OutputStream,
@@ -29,81 +33,98 @@ class UrfEncoder(
     private var declaredPages = -1
     private var pagesWritten = 0
 
+    // State of the page being written.
+    private var mode: RasterImage.Mode? = null
+    private var width = 0
+    private var rowsLeft = 0
+    private var pending = ByteArray(0)
+    private var pendingCount = 0
+
     fun start(pageCount: Int) {
         check(declaredPages < 0) { "start() already called" }
-        require(pageCount > 0) { "pageCount must be > 0" }
+        out.write(fileHeader(pageCount))
         declaredPages = pageCount
-        out.write(UrfFormat.MAGIC)
-        out.writeUInt32BE(pageCount)
+    }
+
+    fun beginPage(width: Int, height: Int, mode: RasterImage.Mode, dpi: Int) {
+        check(declaredPages > 0) { "call start() first" }
+        check(this.mode == null) { "previous page not ended" }
+        check(pagesWritten < declaredPages) { "more pages than declared ($declaredPages)" }
+        require(width > 0 && height > 0) { "invalid dimensions ${width}x$height" }
+        require(dpi in 1..65535) { "dpi out of range: $dpi" }
+        out.write(mode.urfBpp)
+        out.write(mode.urfColorSpace)
+        out.write(UrfFormat.DUPLEX_NONE)
+        out.write(quality and 0xFF)
+        out.writeUInt32BE(0)               // media type and media position: automatic
+        out.writeUInt32BE(0)
+        out.writeUInt32BE(width)
+        out.writeUInt32BE(height)
+        out.writeUInt32BE(dpi)
+        out.writeUInt32BE(0)
+        out.writeUInt32BE(0)
+        this.mode = mode
+        this.width = width
+        rowsLeft = height
+        pending = ByteArray(width * mode.channels)
+        pendingCount = 0
+    }
+
+    /** Write the next row, read from [data] starting at [offset]. */
+    fun writeRow(data: ByteArray, offset: Int = 0) {
+        checkNotNull(mode) { "call beginPage() first" }
+        check(rowsLeft > 0) { "more rows than declared" }
+        rowsLeft--
+        // Identical consecutive rows are sent once, preceded by the number of extra repeats.
+        if (pendingCount in 1..255 && equalsPending(data, offset)) {
+            pendingCount++
+            return
+        }
+        flushRow()
+        System.arraycopy(data, offset, pending, 0, pending.size)
+        pendingCount = 1
+    }
+
+    fun endPage() {
+        checkNotNull(mode) { "call beginPage() first" }
+        check(rowsLeft == 0) { "$rowsLeft row(s) missing" }
+        flushRow()
+        mode = null
+        pagesWritten++
     }
 
     fun writePage(image: RasterImage, dpi: Int) {
-        check(declaredPages > 0) { "call start() first" }
-        check(pagesWritten < declaredPages) { "more pages than declared ($declaredPages)" }
-        writePageHeader(image, dpi)
-        writeRaster(image)
-        pagesWritten++
+        beginPage(image.width, image.height, image.mode, dpi)
+        for (y in 0 until image.height) writeRow(image.data, y * image.rowBytes)
+        endPage()
     }
 
     fun finish() {
         check(declaredPages > 0) { "call start() first" }
+        check(mode == null) { "last page not ended" }
         check(pagesWritten == declaredPages) {
             "declared $declaredPages page(s) but wrote $pagesWritten"
         }
         out.flush()
     }
 
-    private fun writePageHeader(image: RasterImage, dpi: Int) {
-        require(dpi in 1..65535) { "dpi out of range: $dpi" }
-        out.write(image.mode.urfBpp)
-        out.write(image.mode.urfColorSpace)
-        out.write(0)                       // duplex: off
-        out.write(quality and 0xFF)
-        out.writeUInt32BE(UrfFormat.PAGE_UNKNOWN0)
-        out.writeUInt32BE(0)
-        out.writeUInt32BE(image.width)
-        out.writeUInt32BE(image.height)
-        out.writeUInt32BE(dpi)
-        out.writeUInt32BE(0)
-        out.writeUInt32BE(0)
-    }
-
-    private fun writeRaster(image: RasterImage) {
-        var y = 0
-        while (y < image.height) {
-            // The line-repeat byte says how many additional rows the following encoded line
-            // covers: k identical rows are emitted as (k-1) followed by one encoded line.
-            var k = 1
-            while (k < 256 && y + k < image.height && rowsEqual(image, y, y + k)) {
-                k++
-            }
-            out.write(k - 1)
-            encodeLine(image, y)
-            y += k
-        }
-    }
-
-    private fun rowsEqual(image: RasterImage, y1: Int, y2: Int): Boolean {
-        val rowBytes = image.rowBytes
-        val a = y1 * rowBytes
-        val b = y2 * rowBytes
-        val d = image.data
-        for (i in 0 until rowBytes) {
-            if (d[a + i] != d[b + i]) return false
-        }
+    private fun equalsPending(data: ByteArray, offset: Int): Boolean {
+        for (i in pending.indices) if (pending[i] != data[offset + i]) return false
         return true
     }
 
-    private fun encodeLine(image: RasterImage, y: Int) {
-        val ch = image.mode.channels
-        val width = image.width
-        val base = y * image.rowBytes
-        val d = image.data
+    private fun flushRow() {
+        if (pendingCount == 0) return
+        out.write(pendingCount - 1)
+        encodeLine(pending, mode!!.channels)
+        pendingCount = 0
+    }
 
+    private fun encodeLine(d: ByteArray, ch: Int) {
         // Last non-white pixel of this row: enables the cheap "fill rest white" code.
         val lastNonWhite = run {
             for (x in width - 1 downTo 0) {
-                val o = base + x * ch
+                val o = x * ch
                 var white = true
                 for (c in 0 until ch) {
                     if ((d[o + c].toInt() and 0xFF) != 0xFF) { white = false; break }
@@ -136,19 +157,14 @@ class UrfEncoder(
                 return
             }
             var run = 1
-            while (x + run < width && run < 128 && pixelsEqual(d, base, x, x + run, ch)) run++
+            while (x + run < width && run < 128 && pixelsEqual(d, x, x + run, ch)) run++
             if (run >= 2) {
                 flushLiterals()
-                var rem = run
-                while (rem > 0) {
-                    val n = if (rem > 128) 128 else rem
-                    out.write(n - 1)
-                    out.write(d, base + x * ch, ch)
-                    rem -= n
-                }
+                out.write(run - 1)                        // run is at most 128
+                out.write(d, x * ch, ch)
                 x += run
             } else {
-                System.arraycopy(d, base + x * ch, literal, litLen * ch, ch)
+                System.arraycopy(d, x * ch, literal, litLen * ch, ch)
                 litLen++
                 x++
                 if (litLen == 128) flushLiterals()
@@ -157,10 +173,21 @@ class UrfEncoder(
         flushLiterals()
     }
 
-    private fun pixelsEqual(d: ByteArray, base: Int, x1: Int, x2: Int, ch: Int): Boolean {
-        val a = base + x1 * ch
-        val b = base + x2 * ch
+    private fun pixelsEqual(d: ByteArray, x1: Int, x2: Int, ch: Int): Boolean {
+        val a = x1 * ch
+        val b = x2 * ch
         for (c in 0 until ch) if (d[a + c] != d[b + c]) return false
         return true
+    }
+
+    companion object {
+        /** The 12-byte file header; everything after it is a plain sequence of pages. */
+        fun fileHeader(pageCount: Int): ByteArray {
+            require(pageCount > 0) { "pageCount must be > 0" }
+            val header = ByteArrayOutputStream(UrfFormat.FILE_HEADER_SIZE)
+            header.write(UrfFormat.MAGIC)
+            header.writeUInt32BE(pageCount)
+            return header.toByteArray()
+        }
     }
 }

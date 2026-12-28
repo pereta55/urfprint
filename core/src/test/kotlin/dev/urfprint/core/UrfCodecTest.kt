@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class UrfCodecTest {
@@ -107,7 +108,9 @@ class UrfCodecTest {
         assertEquals(1, bytes[11].toInt() and 0xFF)     // page count = 1
         // page header starts at 12: bpp, colorspace, duplex, quality
         assertEquals(8, bytes[12].toInt() and 0xFF)
-        assertEquals(2, bytes[13].toInt() and 0xFF)
+        assertEquals(0, bytes[13].toInt() and 0xFF)     // 0 = sGray (2 would be CIELab)
+        assertEquals(1, bytes[14].toInt() and 0xFF)     // one-sided
+        assertEquals(4, bytes[15].toInt() and 0xFF)
         // raster: line repeat 3, then 0x80
         assertEquals(3, bytes[44].toInt() and 0xFF)
         assertEquals(0x80, bytes[45].toInt() and 0xFF)
@@ -137,5 +140,17 @@ class UrfCodecTest {
         } catch (e: IllegalStateException) {
             assertTrue(e.message!!.contains("declared 2"))
         }
+    }
+
+    @Test
+    fun moreThan256EqualRowsAreSplit() = check(RasterImage.filled(5, 700, RasterImage.Mode.RGB24, 0x20))
+
+    @Test
+    fun missingRowsFail() {
+        val enc = UrfEncoder(ByteArrayOutputStream())
+        enc.start(1)
+        enc.beginPage(4, 2, RasterImage.Mode.GRAY8, 300)
+        enc.writeRow(ByteArray(4))
+        assertFailsWith<IllegalStateException> { enc.endPage() }
     }
 }

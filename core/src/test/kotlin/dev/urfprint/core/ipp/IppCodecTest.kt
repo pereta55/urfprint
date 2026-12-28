@@ -13,9 +13,9 @@ class IppCodecTest {
             "ipp://192.168.1.39/Epson_IPP_Printer", 7, listOf("document-format-supported", "urf-supported"),
         ).build()
 
-        // version 2.0, operation Get-Printer-Attributes, request id 7
-        assertEquals(0x02, req[0].toInt() and 0xFF)
-        assertEquals(0x00, req[1].toInt() and 0xFF)
+        // version 1.1, operation Get-Printer-Attributes, request id 7
+        assertEquals(0x01, req[0].toInt() and 0xFF)
+        assertEquals(0x01, req[1].toInt() and 0xFF)
         assertEquals(0x00, req[2].toInt() and 0xFF)
         assertEquals(0x0B, req[3].toInt() and 0xFF)
         assertEquals(7, req[7].toInt() and 0xFF)
@@ -25,6 +25,7 @@ class IppCodecTest {
         assertEquals("utf-8", byName["attributes-charset"]!!.asString())
         assertEquals("en", byName["attributes-natural-language"]!!.asString())
         assertEquals("ipp://192.168.1.39/Epson_IPP_Printer", byName["printer-uri"]!!.asString())
+        assertEquals(1, String(req, Charsets.ISO_8859_1).split("requested-attributes").size - 1)
         assertEquals("document-format-supported,urf-supported", parsed.strings("requested-attributes").joinToString(","))
     }
 
@@ -65,8 +66,8 @@ class IppCodecTest {
         body.write(IppTag.PRINTER_ATTRIBUTES)
         str(IppTag.CHARSET, "attributes-charset", "utf-8")
         str(IppTag.KEYWORD, "document-format-supported", "application/octet-stream")
-        str(IppTag.KEYWORD, "document-format-supported", "image/urf")
-        str(IppTag.KEYWORD, "document-format-supported", "image/jpeg")
+        str(IppTag.KEYWORD, "", "image/urf")     // 1setOf: further values have no name
+        str(IppTag.KEYWORD, "", "image/jpeg")
         attr(IppTag.INTEGER, "printer-up-time", i32(5324))
         body.write(IppTag.END_OF_ATTRIBUTES)
 

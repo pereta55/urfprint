@@ -1,38 +1,60 @@
 package dev.urfprint.android
 
 import dev.urfprint.core.RasterImage
+import dev.urfprint.core.UrfEncoder
+import java.io.File
 
-/** Generates a self-contained test page, so the plugin can be validated without any PDF. */
+/**
+ * A test page that doesn't involve any PDF: a frame 10 mm from the paper edges, a checkerboard, a
+ * black-to-white ramp and, in colour, red, green and blue bars in this order from the left.
+ */
 object TestPage {
 
-    fun build(gray: Boolean, dpi: Int, widthMm: Int = 210, heightMm: Int = 297): RasterImage {
-        val w = (widthMm / 25.4 * dpi).toInt()
-        val h = (heightMm / 25.4 * dpi).toInt()
-        val mode = if (gray) RasterImage.Mode.GRAY8 else RasterImage.Mode.RGB24
+    fun write(out: File, sheet: Rasterizer.Sheet, color: Boolean) {
+        val w = sheet.width
+        val h = sheet.height
+        val margin = (sheet.dpi * 10 / 25.4).toInt()
+        val line = maxOf(1, sheet.dpi / 100)
+        val cell = sheet.dpi / 6
+        val inner = w - 4 * margin
+        val mode = if (color) RasterImage.Mode.RGB24 else RasterImage.Mode.GRAY8
 
-        return RasterImage.build(w, h, mode) { x, y, px ->
-            val border = x < 8 || y < 8 || x >= w - 8 || y >= h - 8
-            val check = ((x / 64) + (y / 64)) % 2 == 0
-            val inCheck = x > w / 8 && x < 3 * w / 8 && y > h / 8 && y < 3 * h / 8
-            val inRamp = y > h / 2 && y < h / 2 + h / 8
-
-            if (gray) {
-                val v = when {
-                    border -> 0
-                    inCheck -> if (check) 0 else 255
-                    inRamp -> (255 * (x.toLong() * 255 / w) / 255).toInt()
-                    else -> 255
-                }
-                px[0] = v.toByte()
-            } else {
-                val (r, g, b) = when {
-                    border -> Triple(0, 0, 0)
-                    inCheck -> if (check) Triple(0, 0, 0) else Triple(255, 255, 255)
-                    inRamp -> Triple(255 * x / w, 0, 255 - 255 * x / w)
-                    else -> Triple(255, 255, 255)
-                }
-                px[0] = r.toByte(); px[1] = g.toByte(); px[2] = b.toByte()
+        fun rgb(x: Int, y: Int): Int {
+            val dx = minOf(x, w - 1 - x) - margin
+            val dy = minOf(y, h - 1 - y) - margin
+            if (dx < 0 || dy < 0) return WHITE
+            if (dx < line || dy < line) return 0
+            val ix = x - 2 * margin
+            if (ix !in 0 until inner) return WHITE
+            return when (y * 10 / h) {
+                2 -> if ((ix / cell + y / cell) % 2 == 0) 0 else WHITE
+                4 -> 0x010101 * (255 * ix / inner)
+                6 -> if (color) 0xFF0000 shr (8 * (3 * ix / inner)) else WHITE
+                else -> WHITE
             }
         }
+
+        out.outputStream().buffered(1 shl 16).use { stream ->
+            val encoder = UrfEncoder(stream)
+            encoder.start(1)
+            encoder.beginPage(w, h, mode, sheet.dpi)
+            val row = ByteArray(w * mode.channels)
+            for (y in 0 until h) {
+                var o = 0
+                for (x in 0 until w) {
+                    val c = rgb(x, y)
+                    if (color) {
+                        row[o++] = (c shr 16).toByte()
+                        row[o++] = (c shr 8).toByte()
+                    }
+                    row[o++] = c.toByte()
+                }
+                encoder.writeRow(row)
+            }
+            encoder.endPage()
+            encoder.finish()
+        }
     }
+
+    private const val WHITE = 0xFFFFFF
 }

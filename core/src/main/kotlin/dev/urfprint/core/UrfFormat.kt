@@ -11,12 +11,14 @@ object UrfFormat {
     /** PackBits control that fills the remainder of the line with 0xFF (white). */
     const val CONTROL_FILL_WHITE = 0x80
 
+    // Colour space codes as read and written by CUPS (cups/raster-stream.c):
+    // 0 = sGray, 1 = sRGB, 2 = CIELab, 3 = AdobeRGB, 4 = W, 5 = RGB, 6 = CMYK.
+    const val COLORSPACE_GRAY = 0
     const val COLORSPACE_RGB = 1
-    const val COLORSPACE_GRAY = 2
 
-    /** Observed default in real Apple jobs. */
+    /** Duplex byte: 1 = one-sided, 2 = two-sided short edge, 3 = two-sided long edge. */
+    const val DUPLEX_NONE = 1
+
+    /** IPP `print-quality`: 3 = draft, 4 = normal, 5 = high. */
     const val DEFAULT_QUALITY = 4
-
-    /** Value seen in the page header "unknown0" field. */
-    const val PAGE_UNKNOWN0 = 1
 }

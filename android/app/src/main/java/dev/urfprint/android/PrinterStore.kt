@@ -2,15 +2,14 @@ package dev.urfprint.android
 
 import android.content.Context
 import org.json.JSONArray
-import org.json.JSONObject
 
-/** Persists manually added printers (and caches mDNS-discovered capabilities). */
+/** Persists printers: the ones added by hand, and the ones found with mDNS (as a cache). */
 class PrinterStore(context: Context) {
     private val prefs = context.getSharedPreferences("printers", Context.MODE_PRIVATE)
 
-    fun all(): List<Printer> {
+    fun all(): List<Printer> = synchronized(LOCK) {
         val raw = prefs.getString(KEY, null) ?: return emptyList()
-        return runCatching {
+        runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { Printer.fromJson(arr.getJSONObject(it)) }
         }.getOrDefault(emptyList())
@@ -18,23 +17,23 @@ class PrinterStore(context: Context) {
 
     fun byId(id: String): Printer? = all().firstOrNull { it.id == id }
 
-    fun upsert(printer: Printer) {
-        val list = all().filterNot { it.id == printer.id }.toMutableList()
-        list.add(printer)
-        save(list)
+    /** Add or replace a printer, keeping the order of the list. */
+    fun upsert(printer: Printer) = synchronized(LOCK) {
+        val list = all()
+        val known = list.any { it.id == printer.id }
+        save(if (known) list.map { if (it.id == printer.id) printer else it } else list + printer)
     }
 
-    fun remove(id: String) {
-        save(all().filterNot { it.id == id })
-    }
+    fun remove(id: String) = synchronized(LOCK) { save(all().filterNot { it.id == id }) }
 
     private fun save(list: List<Printer>) {
-        val arr = JSONArray()
-        list.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString(KEY, arr.toString()).apply()
+        prefs.edit().putString(KEY, JSONArray(list.map { it.toJson() }).toString()).apply()
     }
 
-    companion object {
-        private const val KEY = "list"
+    private companion object {
+        const val KEY = "list"
+
+        /** The service and the activity each have an instance, in the same process. */
+        val LOCK = Any()
     }
 }

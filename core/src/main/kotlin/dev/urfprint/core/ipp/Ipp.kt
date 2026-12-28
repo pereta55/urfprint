@@ -1,5 +1,6 @@
 package dev.urfprint.core.ipp
 
+import dev.urfprint.core.readUInt32BE
 import dev.urfprint.core.writeUInt32BE
 import java.io.ByteArrayOutputStream
 
@@ -90,7 +91,8 @@ object IppOperation {
 class IppRequest(
     private val operation: Int,
     private val requestId: Int,
-    private val version: Int = 0x0200,
+    // 1.1 is what every IPP printer must accept; older ones refuse 2.0.
+    private val version: Int = 0x0101,
 ) {
     private val out = ByteArrayOutputStream()
     private var terminated = false
@@ -133,7 +135,10 @@ class IppRequest(
     fun name(name: String, value: String) = string(IppTag.NAME_WITHOUT_LANGUAGE, name, value)
     fun uri(name: String, value: String) = string(IppTag.URI, name, value)
     fun keywords(name: String, values: Collection<String>): IppRequest {
-        values.forEach { attr(IppTag.KEYWORD, name, it.toByteArray(Charsets.UTF_8)) }
+        // 1setOf: only the first value carries the name (RFC 8010, section 3.1.5).
+        values.forEachIndexed { i, v ->
+            attr(IppTag.KEYWORD, if (i == 0) name else "", v.toByteArray(Charsets.UTF_8))
+        }
         return this
     }
 
@@ -198,6 +203,21 @@ class IppValue(val valueTag: Int, val name: String, val value: ByteArray) {
             else -> error("not an integer value of length ${value.size}")
         }
 
+    fun asBoolean(): Boolean = value.size == 1 && value[0].toInt() != 0
+
+    /** Cross-feed dpi of a `resolution` value, or null if it isn't one with square pixels. */
+    fun asSquareDpi(): Int? {
+        if (valueTag != IppTag.RESOLUTION || value.size != 9) return null
+        val x = value.readUInt32BE(0)
+        val y = value.readUInt32BE(4)
+        if (x != y) return null
+        return when (value[8].toInt()) {
+            3 -> x
+            4 -> Math.round(x * 2.54f)     // dots per centimetre
+            else -> null
+        }
+    }
+
     override fun toString(): String = "$name=${asString()}"
 }
 
@@ -226,6 +246,7 @@ object IppDecoder {
             ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
 
         val attrs = ArrayList<IppValue>()
+        var lastName = ""
         var p = 8
         while (p < bytes.size) {
             val tag = bytes[p].toInt() and 0xFF
@@ -238,7 +259,9 @@ object IppDecoder {
             val nameLen = ((bytes[p + 1].toInt() and 0xFF) shl 8) or (bytes[p + 2].toInt() and 0xFF)
             p += 3
             require(p + nameLen + 2 <= bytes.size) { "truncated attribute name at $p" }
-            val name = String(bytes, p, nameLen, Charsets.UTF_8)
+            // An empty name means "another value of the previous attribute".
+            val name = if (nameLen == 0) lastName else String(bytes, p, nameLen, Charsets.UTF_8)
+            lastName = name
             p += nameLen
             val valueLen = ((bytes[p].toInt() and 0xFF) shl 8) or (bytes[p + 1].toInt() and 0xFF)
             p += 2

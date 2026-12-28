@@ -1,72 +1,69 @@
 package dev.urfprint.android
 
+import dev.urfprint.core.ipp.PrinterCaps
+import dev.urfprint.core.ipp.PwgMedia
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A configured IPP printer and the subset of its capabilities the plugin cares about. */
+/** A known printer and its capabilities, as of the last time it answered. */
 data class Printer(
     val id: String,
-    val name: String,
     /** Full IPP URI, e.g. `ipp://192.168.1.39:631/Epson_IPP_Printer`. */
     val uri: String,
-    val location: String? = null,
-    /** `document-format-supported` values. */
-    val formats: Set<String> = emptySet(),
-    /** `urf-supported` keyword list. */
-    val urfSupported: List<String> = emptyList(),
-    /** `printer-resolution-supported`, dpi (x == y). */
-    val resolutions: List<Int> = emptyList(),
-    val color: Boolean = false,
-    val duplex: Boolean = false,
+    val name: String,
+    /** Added by hand, as opposed to found with mDNS. */
+    val manual: Boolean,
+    val location: String?,
+    val color: Boolean,
+    val gray: Boolean,
+    val dpi: Int,
+    val media: List<PwgMedia>,
+    val marginMils: Int,
 ) {
-    val supportsUrf: Boolean get() = formats.isEmpty() || "image/urf" in formats
-    val supportsPcl5: Boolean get() = "application/vnd.hp-PCL" in formats
-
-    /** URF "RS360" style keyword, else first advertised resolution, else 360. */
-    val preferredDpi: Int
-        get() {
-            urfSupported.firstOrNull { it.startsWith("RS") }?.drop(2)?.toIntOrNull()?.let { return it }
-            return resolutions.firstOrNull { it == 360 } ?: resolutions.firstOrNull() ?: 360
-        }
+    constructor(id: String, uri: String, fallbackName: String, manual: Boolean, caps: PrinterCaps) : this(
+        id = id,
+        uri = uri,
+        name = caps.name ?: fallbackName,
+        manual = manual,
+        location = caps.location,
+        color = caps.color,
+        gray = caps.gray,
+        dpi = caps.dpi,
+        media = caps.media.ifEmpty { FALLBACK_MEDIA },
+        marginMils = caps.marginMils,
+    )
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
-        put("name", name)
         put("uri", uri)
+        put("name", name)
+        put("manual", manual)
         put("location", location)
-        put("formats", JSONArray(formats.toList()))
-        put("urfSupported", JSONArray(urfSupported))
-        put("resolutions", JSONArray(resolutions))
         put("color", color)
-        put("duplex", duplex)
+        put("gray", gray)
+        put("dpi", dpi)
+        put("media", JSONArray(media.map { it.keyword }))
+        put("marginMils", marginMils)
     }
 
     companion object {
-        fun fromJson(o: JSONObject): Printer = Printer(
-            id = o.getString("id"),
-            name = o.getString("name"),
-            uri = o.getString("uri"),
-            location = o.optString("location").ifEmpty { null },
-            formats = o.optJSONArray("formats").toStringSet(),
-            urfSupported = o.optJSONArray("urfSupported").toStringList(),
-            resolutions = o.optJSONArray("resolutions").toIntList(),
-            color = o.optBoolean("color"),
-            duplex = o.optBoolean("duplex"),
-        )
+        private val FALLBACK_MEDIA =
+            listOf("iso_a4_210x297mm", "na_letter_8.5x11in").mapNotNull(PwgMedia::parse)
+
+        fun fromJson(o: JSONObject): Printer {
+            val media = o.getJSONArray("media")
+            return Printer(
+                id = o.getString("id"),
+                uri = o.getString("uri"),
+                name = o.getString("name"),
+                manual = o.getBoolean("manual"),
+                location = if (o.isNull("location")) null else o.getString("location"),
+                color = o.getBoolean("color"),
+                gray = o.getBoolean("gray"),
+                dpi = o.getInt("dpi"),
+                media = (0 until media.length()).mapNotNull { PwgMedia.parse(media.getString(it)) },
+                marginMils = o.getInt("marginMils"),
+            )
+        }
     }
-}
-
-private fun JSONArray?.toStringSet(): Set<String> {
-    if (this == null) return emptySet()
-    return (0 until length()).map { getString(it) }.toSet()
-}
-
-private fun JSONArray?.toStringList(): List<String> {
-    if (this == null) return emptyList()
-    return (0 until length()).map { getString(it) }
-}
-
-private fun JSONArray?.toIntList(): List<Int> {
-    if (this == null) return emptyList()
-    return (0 until length()).map { getInt(it) }
 }
