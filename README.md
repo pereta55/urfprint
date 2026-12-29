@@ -13,7 +13,6 @@ IPP `Print-Job` (`document-format=image/urf`).
 
 Tested printers: 
 - **Samsung ML‑1865W** (`image/urf`, `application/vnd.hp-PCL`)
-- **Epson XP‑205** (`image/urf`, `urf-supported=…SRGB24,W8,RS360…`)
 
 ## Layout
 
@@ -55,7 +54,7 @@ Not supported: two‑sided printing, TLS (`ipps://`), printer authentication. Th
 quality, because both known printers offer only the normal one.
 
 The progress, the printer's problems, cancelling and *More options* have only been tested with
-imitations of the printers. The Epson hasn't been tried at all.
+imitations of the printers. The Epson XP‑205 hasn't been tried.
 
 ## Build & test (host)
 
@@ -119,3 +118,15 @@ and [urf2image](https://github.com/mbevand/urf2image).
 
 - IPP encryption (probably useless)
 - Two‑sided printing, for printers that have it (`DM1`…`DM4` in `urf-supported`).
+
+## License
+
+Copyright (C) 2026 pereta55
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. It comes without any warranty.
+
+The URF code is an independent implementation. The format was learned from the projects listed above,
+among them urftopdf (GPLv3 or later) and CUPS (Apache 2.0). The app uses AndroidX, Kotlin coroutines
+and OkHttp, all under the Apache License 2.0.
