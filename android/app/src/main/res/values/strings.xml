@@ -15,5 +15,6 @@
     <string name="test_sent">Test page sent to %1$s</string>
     <string name="test_failed">Test page failed: %1$s</string>
     <string name="printer_busy">Printer is busy, waiting…</string>
+    <string name="waiting_for_printer">Waiting for the printer to confirm…</string>
     <string name="printer_removed">This printer is no longer configured</string>
 </resources>

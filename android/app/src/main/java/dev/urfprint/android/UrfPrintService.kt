@@ -52,7 +52,7 @@ class UrfPrintService : PrintService() {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 // One job at a time per printer, in order.
-                printerLocks.getOrPut(printer.uri) { Mutex() }.withLock { print(printJob, printer) }
+                printerLocks.getOrPut(printer.address.endpoint) { Mutex() }.withLock { print(printJob, printer) }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {        // includes OutOfMemoryError
@@ -103,6 +103,7 @@ class UrfPrintService : PrintService() {
                     onPage = { done, total -> progress(printJob, done * 0.5f / total) },
                 )
             }
+            Log.i(TAG, "sending $pages page(s), ${urf.length()} bytes to ${printer.uri}")
             sendWhenReady(printJob) {
                 withContext(Dispatchers.IO) {
                     var reported = 0
@@ -122,6 +123,7 @@ class UrfPrintService : PrintService() {
                             if (percent > reported) {
                                 reported = percent
                                 progress(printJob, 0.5f + sent * 0.5f)
+                                if (percent == 100) status(printJob, R.string.waiting_for_printer)
                             }
                         },
                     )
@@ -151,6 +153,10 @@ class UrfPrintService : PrintService() {
 
     private fun progress(printJob: PrintJob, value: Float) {
         scope.launch { if (printJob.isStarted) printJob.setProgress(value.coerceIn(0f, 1f)) }
+    }
+
+    private fun status(printJob: PrintJob, text: Int) {
+        scope.launch { if (printJob.isStarted) printJob.setStatus(getString(text)) }
     }
 
     override fun onDestroy() {

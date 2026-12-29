@@ -9,6 +9,7 @@ import android.print.PrinterId
 import android.printservice.PrintService
 import android.printservice.PrinterDiscoverySession
 import android.util.Log
+import dev.urfprint.core.ipp.PrinterAddress
 import java.net.Inet4Address
 import java.net.InetAddress
 import kotlinx.coroutines.Dispatchers
@@ -59,10 +60,10 @@ class DiscoverySession(private val service: PrintService) : PrinterDiscoverySess
         val printer = store.byId(printerId.localId) ?: return
         show(listOf(printer))
         scope.launch {
-            val fresh = probe(printer.id, printer.uri, printer.name, printer.manual)
+            val fresh = probe(printer.id, printer.address, printer.name, printer.manual)
             // It may have been removed in the meantime.
-            if (fresh != null && store.byId(printer.id) != null) store.upsert(fresh)
-            show(listOf(fresh ?: printer), available = fresh != null)
+            if (fresh != null && store.byId(printer.id) != null) save(fresh)
+            else show(listOf(printer), available = false)
         }
     }
 
@@ -78,12 +79,21 @@ class DiscoverySession(private val service: PrintService) : PrinterDiscoverySess
         addPrinters(printers.map { PrintInfo.of(it, service.generatePrinterId(it.id), available) })
     }
 
-    private suspend fun probe(id: String, uri: String, name: String, manual: Boolean): Printer? =
+    /** Save a printer that has answered and show it once, whatever ways it was found in. */
+    private fun save(printer: Printer) {
+        val saved = store.upsert(printer)
+        if (isDestroyed) return
+        val merged = printers.map { it.id }.filter { store.byId(it.localId) == null }
+        if (merged.isNotEmpty()) removePrinters(merged)
+        show(listOf(saved))
+    }
+
+    private suspend fun probe(id: String, address: PrinterAddress, name: String, manual: Boolean): Printer? =
         withContext(Dispatchers.IO) {
-            runCatching { IppClient.capabilities(uri) }
-                .onFailure { Log.w(TAG, "no answer from $uri", it) }
+            runCatching { IppClient.probe(address) }
+                .onFailure { Log.w(TAG, "no answer from ${address.uri}", it) }
                 .getOrNull()
-        }?.takeIf { it.supportsUrf }?.let { Printer(id, uri, name, manual, it) }
+        }?.takeIf { (_, caps) -> caps.supportsUrf }?.let { (real, caps) -> Printer(id, real, name, manual, caps) }
 
     // ---------------------------------------------------------------- mDNS
 
@@ -134,12 +144,9 @@ class DiscoverySession(private val service: PrintService) : PrinterDiscoverySess
     private fun found(info: NsdServiceInfo) {
         val host = address(info) ?: return
         val path = info.attributes["rp"]?.toString(Charsets.UTF_8)?.trimStart('/') ?: "ipp/print"
-        val uri = "ipp://$host:${info.port}/$path"
-        if (store.all().any { it.manual && it.uri == uri }) return
+        val address = PrinterAddress("ipp://$host:${info.port}/$path")
         scope.launch {
-            val printer = probe("mdns:${info.serviceName}", uri, info.serviceName, manual = false) ?: return@launch
-            store.upsert(printer)
-            show(listOf(printer))
+            probe("mdns:${info.serviceName}", address, info.serviceName, manual = false)?.let(::save)
         }
     }
 

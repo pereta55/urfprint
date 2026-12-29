@@ -5,9 +5,12 @@ import dev.urfprint.core.UrfFormat
 import dev.urfprint.core.ipp.IppDecoder
 import dev.urfprint.core.ipp.IppRequests
 import dev.urfprint.core.ipp.IppResponse
+import dev.urfprint.core.ipp.PrinterAddress
 import dev.urfprint.core.ipp.PrinterCaps
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Call
@@ -39,14 +42,32 @@ object IppClient {
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    // Printers with little memory accept data only as fast as they print, and may answer when done.
+    // Printers with little memory accept data only as fast as they print, and may answer when the
+    // last pages are out. Some never answer.
     private val printHttp = http.newBuilder()
-        .readTimeout(5, TimeUnit.MINUTES)
+        .readTimeout(2, TimeUnit.MINUTES)
         .writeTimeout(5, TimeUnit.MINUTES)
         .build()
 
-    /** Get-Printer-Attributes. Throws if [uri] isn't an IPP printer. */
-    fun capabilities(uri: String): PrinterCaps {
+    /**
+     * Ask what the printer at [address] can do, and correct the address with what it says.
+     *
+     * Printers may answer questions on any path but print only on their own (`printer-uri-supported`),
+     * so that one is used, provided that it answers. Throws if there's no IPP printer.
+     */
+    fun probe(address: PrinterAddress): Pair<PrinterAddress, PrinterCaps> {
+        val caps = capabilities(address.uri)
+        val ip = runCatching { InetAddress.getByName(address.authority.substringBeforeLast(':')).hostAddress }.getOrNull()
+        val here = address.copy(uuid = caps.uuid, ip = ip)
+        val own = caps.path ?: return here to caps
+        if (own == address.path) return here.copy(guessedPath = false) to caps
+        val there = here.withPath(own).copy(guessedPath = false)
+        val ownCaps = runCatching { capabilities(there.uri) }.getOrNull()
+        return if (ownCaps?.supportsUrf == true) there to ownCaps else here to caps
+    }
+
+    /** Get-Printer-Attributes. */
+    private fun capabilities(uri: String): PrinterCaps {
         val body = IppRequests.getPrinterAttributes(uri, requestIds.getAndIncrement(), PrinterCaps.REQUESTED).build()
         return PrinterCaps.from(exchange(http.newCall(post(uri, body.toRequestBody(IPP)))))
     }
@@ -99,7 +120,11 @@ object IppClient {
                 }
             }
         }
-        exchange(printHttp.newCall(post(uri, body)).also(onCall))
+        try {
+            exchange(printHttp.newCall(post(uri, body)).also(onCall))
+        } catch (e: SocketTimeoutException) {
+            throw IOException("The printer stopped responding", e)
+        }
     }
 
     private fun post(ippUri: String, body: RequestBody) = Request.Builder()

@@ -66,6 +66,13 @@ class PrinterCapsTest {
     }
 
     @Test
+    fun declaredPath() {
+        assertEquals("ipp/printer", caps(kw("printer-uri-supported", "ipps://h/x", "ipp://192.168.1.2/ipp/printer")).path)
+        assertEquals("", caps(kw("printer-uri-supported", "ipp://192.168.1.2:631")).path)
+        assertNull(caps().path)
+    }
+
+    @Test
     fun mediaNames() {
         val a4 = PwgMedia.parse("iso_a4_210x297mm")!!
         assertEquals(8268 to 11693, a4.widthMils to a4.heightMils)

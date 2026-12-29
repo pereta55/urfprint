@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import dev.urfprint.core.ipp.PrinterAddress
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -86,16 +87,15 @@ class PrintersActivity : AppCompatActivity() {
             var error: Throwable? = null
             var noUrf = false
             for (candidate in candidates) {
-                val uri = "ipp://$authority/$candidate"
-                val caps = withContext(Dispatchers.IO) { runCatching { IppClient.capabilities(uri) } }
+                val address = PrinterAddress("ipp://$authority/$candidate", guessedPath = path.isEmpty())
+                val (real, caps) = withContext(Dispatchers.IO) { runCatching { IppClient.probe(address) } }
                     .onFailure { if (error == null || it is IppException) error = it }
                     .getOrNull() ?: continue
                 if (!caps.supportsUrf) {
                     noUrf = true
                     continue
                 }
-                val printer = Printer("manual:$uri", uri, host, manual = true, caps)
-                store.upsert(printer)
+                val printer = store.upsert(Printer("manual:${real.uri}", real, host, manual = true, caps))
                 status.text = getString(R.string.added, printer.name)
                 refresh()
                 return@launch

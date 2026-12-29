@@ -33,6 +33,9 @@ data class PrinterCaps(
     val media: List<PwgMedia>,
     /** Unprintable margin on each side, in mils. */
     val marginMils: Int,
+    val uuid: String? = null,
+    /** Path of the IPP address that the printer declares, without the leading slash. */
+    val path: String? = null,
 ) {
     companion object {
         /** Above this, pages only get slower to render and send. */
@@ -46,6 +49,7 @@ data class PrinterCaps(
             "media-left-margin-supported", "media-right-margin-supported",
             "media-top-margin-supported", "media-bottom-margin-supported",
             "printer-info", "printer-make-and-model", "printer-location",
+            "printer-uuid", "printer-uri-supported",
         )
 
         fun from(r: IppResponse): PrinterCaps {
@@ -76,6 +80,9 @@ data class PrinterCaps(
                     ?: FALLBACK_DPI,
                 media = media,
                 marginMils = Math.ceil(margin / 2.54).toInt(),
+                uuid = r.first("printer-uuid")?.takeIf { it.valueTag == IppTag.URI }?.asString()?.trim()?.ifEmpty { null },
+                path = r.strings("printer-uri-supported").firstOrNull { it.startsWith("ipp://") }
+                    ?.substringAfter("://")?.substringAfter('/', ""),
             )
         }
 

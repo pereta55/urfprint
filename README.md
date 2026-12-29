@@ -27,20 +27,22 @@ urfprint/
 
 ## Status
 
-* **Not yet tried on a real printer.** Start with *Print test page*.
-* Tested on an Android 15 emulator, from the system print dialog, against CUPS' `ippeveprinter` and
+* Prints on a real printer.
+* Tested on Android 15 and 16 emulators, from the system print dialog, against CUPS' `ippeveprinter` and
   an imitation of the Samsung: colour and mono, landscape, copies, multi‑page, busy printer,
   cancelling, lost connection, mDNS discovery. CUPS' raster library reads the output.
 
 What it does:
 
 * Printers are found with mDNS (`_ipp._tcp`) or added by address. Only those that accept `image/urf`
-  are offered.
+  are offered. A printer found in both ways is listed once, and is always addressed at the path that
+  it declares (`printer-uri-supported`): some answer queries on other paths too.
 * Paper sizes, colour, resolution (at most 600 dpi) and margins come from the printer.
 * Pages are fitted to the paper; landscape pages are turned. They are rendered in bands, so that
   600 dpi doesn't need hundreds of MB.
 * Copies are repeated in the document, as `copies` support varies between printers.
-* If the printer is busy, the job is retried every 10 seconds for 5 minutes.
+* If the printer is busy, the job is retried every 10 seconds for 5 minutes. If it
+  stops answering, the job fails after 2 minutes.
 
 Not supported: two‑sided printing, TLS (`ipps://`), printer authentication, borderless printing.
 
