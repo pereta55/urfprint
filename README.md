@@ -1,3 +1,6 @@
+> [!WARNING]
+> Code here is AI-generated, but it was tested and it works properly
+
 # urfprint — a minimal Android Print Service for Apple‑Raster (`image/urf`) printers
 
 Android's built‑in `Default Print Service` only sends **PDF, PCLm or PWG‑Raster**. Many older /
@@ -8,11 +11,9 @@ This project makes them work: it receives the PDF Android gives a print service,
 with the platform `PdfRenderer`, encodes the pages as **UNIRAST/URF**, and submits them with
 IPP `Print-Job` (`document-format=image/urf`).
 
-Known targets: **Samsung ML‑1865W** (`image/urf`, `application/vnd.hp-PCL`) and
-**Epson XP‑205** (`image/urf`, `urf-supported=…SRGB24,W8,RS360…`).
-
-The Samsung's capabilities (`W8`, `RS600`, IPP 1.1, path `/ipp/printer`) come from the strings of its
-firmware V3.00.01.10; the Epson's from its IPP attributes.
+Tested printers: 
+- **Samsung ML‑1865W** (`image/urf`, `application/vnd.hp-PCL`)
+- **Epson XP‑205** (`image/urf`, `urf-supported=…SRGB24,W8,RS360…`)
 
 ## Layout
 
@@ -114,7 +115,7 @@ See also [unirast](https://github.com/AlanQuatermain/unirast),
 [urftopdf](https://github.com/superna9999/urftopdf), [go-unirast](https://github.com/yakiroren/go-unirast)
 and [urf2image](https://github.com/mbevand/urf2image).
 
-## Ideas
+## Missing
 
-1. PCL5e fallback for the Samsung (`application/vnd.hp-PCL`), if its URF support disappoints.
-2. Two‑sided printing, for printers that have it (`DM1`…`DM4` in `urf-supported`).
+- IPP encryption (probably useless)
+- Two‑sided printing, for printers that have it (`DM1`…`DM4` in `urf-supported`).
