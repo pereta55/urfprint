@@ -127,6 +127,6 @@ This program is free software: you can redistribute it and/or modify it under th
 [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3
 of the License, or (at your option) any later version. It comes without any warranty.
 
-The URF code is an independent implementation. The format was learned from the projects listed above,
-among them urftopdf (GPLv3 or later) and CUPS (Apache 2.0). The app uses AndroidX, Kotlin coroutines
-and OkHttp, all under the Apache License 2.0.
+The URF format was learned from the projects listed above, among them urftopdf (GPLv3 or later) and
+CUPS (Apache 2.0). The app uses AndroidX, Kotlin coroutines and OkHttp, all under the Apache
+License 2.0.
