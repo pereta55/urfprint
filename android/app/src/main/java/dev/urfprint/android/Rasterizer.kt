@@ -20,6 +20,12 @@ object Rasterizer {
 
     /** Paper size in pixels, always portrait: that's how the sheet goes through the printer. */
     class Sheet(val width: Int, val height: Int, val dpi: Int) {
+        /** The enlargement that pushes margins of [mils] out of the sheet on all sides. */
+        fun zoomWithoutMargins(mils: Int): Float {
+            val margins = 2 * mils * dpi / 1000f
+            return maxOf(width / (width - margins), height / (height - margins))
+        }
+
         companion object {
             fun of(widthMils: Int, heightMils: Int, dpi: Int) = Sheet(
                 Math.round(minOf(widthMils, heightMils) * dpi / 1000f),
@@ -31,6 +37,7 @@ object Rasterizer {
 
     /**
      * Write all pages of [pdf] to [out] as a URF file and return the page count.
+     * Pages are enlarged by [zoom] beyond the size of the sheet, for borderless printing.
      * [beforeBand] is called often, and can throw to stop.
      */
     fun pdfToUrf(
@@ -38,18 +45,20 @@ object Rasterizer {
         out: File,
         sheet: Sheet,
         mode: RasterImage.Mode,
+        mediaType: Int,
+        zoom: Float,
         beforeBand: () -> Unit,
         onPage: (done: Int, total: Int) -> Unit,
     ): Int = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
         PdfRenderer(pfd).use { renderer ->
             val total = renderer.pageCount
             out.outputStream().buffered(1 shl 16).use { stream ->
-                val encoder = UrfEncoder(stream)
+                val encoder = UrfEncoder(stream, mediaType = mediaType)
                 encoder.start(total)
                 for (i in 0 until total) {
                     renderer.openPage(i).use { page ->
                         encoder.beginPage(sheet.width, sheet.height, mode, sheet.dpi)
-                        renderPage(page, encoder, sheet, mode, beforeBand)
+                        renderPage(page, encoder, sheet, mode, zoom, beforeBand)
                         encoder.endPage()
                     }
                     onPage(i + 1, total)
@@ -65,9 +74,11 @@ object Rasterizer {
         encoder: UrfEncoder,
         sheet: Sheet,
         mode: RasterImage.Mode,
+        zoom: Float,
         beforeBand: () -> Unit,
     ) {
         val toSheet = pageToSheet(page.width, page.height, sheet)
+        toSheet.postScale(zoom, zoom, sheet.width / 2f, sheet.height / 2f)
         val bandRows = (BAND_PIXELS / sheet.width).coerceIn(1, sheet.height)
         val bitmap = Bitmap.createBitmap(sheet.width, bandRows, Bitmap.Config.ARGB_8888)
         try {

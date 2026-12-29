@@ -33,7 +33,7 @@ class IppCodecTest {
     fun buildsPrintJobWithDocumentAndStopsAtEndTag() {
         val doc = byteArrayOf(0x55, 0x4E, 0x49, 0x52, 0x41, 0x53, 0x54, 0x00, 1, 2, 3)
         val msg = IppRequests.printJob(
-            "ipp://host/ipp/printer", 42, "test job", "image/urf", media = "iso_a4_210x297mm",
+            "ipp://host/ipp/printer", 42, "test job", "image/urf", media = PwgMedia.parse("iso_a4_210x297mm"),
         ).buildWithDocument(doc)
 
         val parsed = IppDecoder.parse(msg)   // stops at end-of-attributes, ignores document
@@ -81,6 +81,32 @@ class IppCodecTest {
             resp.strings("document-format-supported"),
         )
         assertEquals(5324, resp.first("printer-up-time")!!.asInt())
+    }
+
+    @Test
+    fun mediaOptionsUseACollection() {
+        val a4 = PwgMedia.parse("iso_a4_210x297mm")
+        val msg = IppRequests.printJob(
+            "ipp://h/", 1, "j", "image/urf", a4, MediaOptions("photographic-glossy", borderless = true),
+        ).build()
+        val attrs = IppDecoder.parse(msg).attributes
+        assertTrue(attrs.none { it.name == "media" })
+        val col = attrs.dropWhile { it.name != "media-col" }
+        assertEquals(
+            listOf("media-size", "x-dimension", "y-dimension", "media-type", "media-top-margin", "media-bottom-margin",
+                "media-left-margin", "media-right-margin"),
+            col.filter { it.valueTag == IppTag.MEMBER_NAME }.map { it.asString() },
+        )
+        assertEquals(listOf(21000, 29700, 0, 0, 0, 0), col.filter { it.valueTag == IppTag.INTEGER }.map { it.asInt() })
+        assertEquals(2, col.count { it.valueTag == IppTag.BEGIN_COLLECTION })
+        assertEquals(2, col.count { it.valueTag == IppTag.END_COLLECTION })
+    }
+
+    @Test
+    fun jobIdFollowsThePrinter() {
+        val names = IppDecoder.parse(IppRequests.cancelJob("ipp://h/", 1, 77).build()).attributes.map { it.name }
+        assertEquals(names.indexOf("printer-uri") + 1, names.indexOf("job-id"))
+        assertTrue("requesting-user-name" in names)
     }
 
     @Test

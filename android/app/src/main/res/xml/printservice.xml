@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <print-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:addPrintersActivity="dev.urfprint.android.PrintersActivity"
+    android:advancedPrintOptionsActivity="dev.urfprint.android.OptionsActivity"
     android:settingsActivity="dev.urfprint.android.PrintersActivity"
     android:vendor="urfprint" />

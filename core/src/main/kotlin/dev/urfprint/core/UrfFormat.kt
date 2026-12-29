@@ -21,4 +21,11 @@ object UrfFormat {
 
     /** IPP `print-quality`: 3 = draft, 4 = normal, 5 = high. */
     const val DEFAULT_QUALITY = 4
+
+    /** The media type byte is an index in this list, also from CUPS (`MT` in `urf-supported`). */
+    val MEDIA_TYPES = listOf(
+        "auto", "stationery", "transparency", "envelope", "cardstock", "labels", "stationery-letterhead", "disc",
+        "photographic-matte", "photographic-satin", "photographic-semi-gloss", "photographic-glossy",
+        "photographic-high-gloss", "other",
+    )
 }

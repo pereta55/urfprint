@@ -25,6 +25,13 @@
             </intent-filter>
         </activity>
 
+        <!-- "More options" in the print dialog. -->
+        <activity
+            android:name=".OptionsActivity"
+            android:exported="true"
+            android:label="@string/options_title"
+            android:theme="@style/Theme.UrfPrint.Dialog" />
+
         <service
             android:name=".UrfPrintService"
             android:exported="true"

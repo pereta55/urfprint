@@ -29,6 +29,8 @@ import java.io.OutputStream
 class UrfEncoder(
     private val out: OutputStream,
     private val quality: Int = UrfFormat.DEFAULT_QUALITY,
+    /** Index in [UrfFormat.MEDIA_TYPES]. */
+    private val mediaType: Int = 0,
 ) {
     private var declaredPages = -1
     private var pagesWritten = 0
@@ -56,7 +58,8 @@ class UrfEncoder(
         out.write(mode.urfColorSpace)
         out.write(UrfFormat.DUPLEX_NONE)
         out.write(quality and 0xFF)
-        out.writeUInt32BE(0)               // media type and media position: automatic
+        out.write(mediaType)
+        out.write(ByteArray(3))            // media position: automatic
         out.writeUInt32BE(0)
         out.writeUInt32BE(width)
         out.writeUInt32BE(height)

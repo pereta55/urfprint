@@ -3,4 +3,6 @@
     <style name="Theme.UrfPrint" parent="Theme.AppCompat.DayNight">
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <style name="Theme.UrfPrint.Dialog" parent="Theme.AppCompat.DayNight.Dialog.MinWidth" />
 </resources>

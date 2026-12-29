@@ -19,6 +19,10 @@ data class Printer(
     val dpi: Int,
     val media: List<PwgMedia>,
     val marginMils: Int,
+    /** Paper types that can be requested with IPP, and in the URF pages. */
+    val mediaTypes: List<String>,
+    val urfMediaTypes: List<String>,
+    val borderless: Boolean,
 ) {
     val uri: String get() = address.uri
 
@@ -33,6 +37,9 @@ data class Printer(
         dpi = caps.dpi,
         media = caps.media.ifEmpty { FALLBACK_MEDIA },
         marginMils = caps.marginMils,
+        mediaTypes = caps.mediaTypes,
+        urfMediaTypes = caps.urfMediaTypes,
+        borderless = caps.borderless,
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -49,6 +56,9 @@ data class Printer(
         put("dpi", dpi)
         put("media", JSONArray(media.map { it.keyword }))
         put("marginMils", marginMils)
+        put("mediaTypes", JSONArray(mediaTypes))
+        put("urfMediaTypes", JSONArray(urfMediaTypes))
+        put("borderless", borderless)
     }
 
     companion object {
@@ -56,7 +66,6 @@ data class Printer(
             listOf("iso_a4_210x297mm", "na_letter_8.5x11in").mapNotNull(PwgMedia::parse)
 
         fun fromJson(o: JSONObject): Printer {
-            val media = o.getJSONArray("media")
             return Printer(
                 id = o.getString("id"),
                 address = PrinterAddress(
@@ -72,9 +81,18 @@ data class Printer(
                 color = o.getBoolean("color"),
                 gray = o.getBoolean("gray"),
                 dpi = o.getInt("dpi"),
-                media = (0 until media.length()).mapNotNull { PwgMedia.parse(media.getString(it)) },
+                media = o.strings("media").mapNotNull(PwgMedia::parse),
                 marginMils = o.getInt("marginMils"),
+                // Since version 0.2.0.
+                mediaTypes = o.strings("mediaTypes"),
+                urfMediaTypes = o.strings("urfMediaTypes"),
+                borderless = o.optBoolean("borderless"),
             )
+        }
+
+        private fun JSONObject.strings(key: String): List<String> {
+            val array = optJSONArray(key) ?: return emptyList()
+            return (0 until array.length()).map { array.getString(it) }
         }
 
         private fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else getString(key)

@@ -23,17 +23,30 @@ class PrinterCapsTest {
         )
         assertTrue(c.supportsUrf && c.color && c.gray)
         assertEquals(360, c.dpi)
+        assertEquals(
+            listOf("stationery", "envelope", "photographic-matte", "photographic-semi-gloss", "photographic-glossy", "photographic-high-gloss"),
+            c.urfMediaTypes,
+        )
     }
 
     @Test
     fun samsungMl1865w() {
-        // Values from the strings of firmware V3.00.01.10.
+        // From a real one, with firmware V3.00.01.10.
         val c = caps(
             kw("document-format-supported", "application/vnd.hp-PCL", "image/urf"),
             kw("urf-supported", "W8", "RS600", "IS1", "CP255", "IFU0", "PQ4", "OB1"),
             kw("media-default", "iso_a4_210x297mm"),
             kw("media-supported", "na_letter_8.5x11in", "iso_a4_210x297mm", "custom_max_216x356mm"),
+            kw("media-type-supported", "stationery", "stationery-heavyweight", "stationery-lightweight"),
+            kw("media-col-supported", "media-size", "media-type", "media-source", "media-bottom-margin", "media-top-margin",
+                "media-right-margin", "media-left-margin"),
+            ints("media-top-margin-supported", 400), ints("media-bottom-margin-supported", 400),
+            ints("media-left-margin-supported", 400), ints("media-right-margin-supported", 400),
         )
+        assertEquals(158, c.marginMils)
+        assertEquals(listOf("stationery", "stationery-heavyweight", "stationery-lightweight"), c.mediaTypes)
+        assertFalse(c.borderless)
+        assertTrue(c.urfMediaTypes.isEmpty())
         assertTrue(c.supportsUrf && c.gray)
         assertFalse(c.color)
         assertEquals(600, c.dpi)
@@ -73,8 +86,18 @@ class PrinterCapsTest {
     }
 
     @Test
+    fun borderlessNeedsAllSides() {
+        val sides = PrinterCaps.SIDES
+        val col = kw("media-col-supported", "media-size", *sides.map { "media-$it-margin" }.toTypedArray())
+        assertTrue(caps(col, *sides.map { ints("media-$it-margin-supported", 0, 300) }.toTypedArray()).borderless)
+        assertFalse(caps(col, *sides.drop(1).map { ints("media-$it-margin-supported", 0, 300) }.toTypedArray()).borderless)
+        assertFalse(caps(*sides.map { ints("media-$it-margin-supported", 0) }.toTypedArray()).borderless)
+    }
+
+    @Test
     fun mediaNames() {
         val a4 = PwgMedia.parse("iso_a4_210x297mm")!!
+        assertEquals(21000 to 29700, a4.width to a4.height)
         assertEquals(8268 to 11693, a4.widthMils to a4.heightMils)
         assertEquals("A4", a4.label)
         assertEquals(8500, PwgMedia.parse("na_letter_8.5x11in")!!.widthMils)

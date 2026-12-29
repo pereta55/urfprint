@@ -1,7 +1,16 @@
 package dev.urfprint.core.ipp
 
-/** A paper size named by a PWG 5101.1 self-describing keyword, e.g. `iso_a4_210x297mm`. */
-data class PwgMedia(val keyword: String, val widthMils: Int, val heightMils: Int) {
+import dev.urfprint.core.UrfFormat
+
+/**
+ * A paper size named by a PWG 5101.1 self-describing keyword, e.g. `iso_a4_210x297mm`.
+ * [width] and [height] are in the unit of IPP, hundredths of a millimetre.
+ */
+data class PwgMedia(val keyword: String, val width: Int, val height: Int) {
+
+    // Android's unit, thousandths of an inch.
+    val widthMils: Int get() = Math.round(width / 2.54).toInt()
+    val heightMils: Int get() = Math.round(height / 2.54).toInt()
 
     /** Readable form of the middle part of the keyword: `iso_a4_210x297mm` -> `A4`. */
     val label: String
@@ -14,9 +23,8 @@ data class PwgMedia(val keyword: String, val widthMils: Int, val heightMils: Int
         fun parse(keyword: String): PwgMedia? {
             if (keyword.startsWith("custom_") || keyword.startsWith("roll_")) return null
             val (w, h, unit) = SIZE.find(keyword)?.destructured ?: return null
-            val milsPerUnit = if (unit == "in") 1000.0 else 1000.0 / 25.4
-            fun mils(s: String) = Math.round(s.toDouble() * milsPerUnit).toInt()
-            return PwgMedia(keyword, mils(w), mils(h)).takeIf { it.widthMils > 0 && it.heightMils > 0 }
+            fun hundredths(s: String) = Math.round(s.toDouble() * if (unit == "in") 2540 else 100).toInt()
+            return PwgMedia(keyword, hundredths(w), hundredths(h)).takeIf { it.width > 0 && it.height > 0 }
         }
     }
 }
@@ -36,8 +44,16 @@ data class PrinterCaps(
     val uuid: String? = null,
     /** Path of the IPP address that the printer declares, without the leading slash. */
     val path: String? = null,
+    /** `media-type` keywords that can be requested, e.g. `photographic-glossy`. */
+    val mediaTypes: List<String> = emptyList(),
+    /** Can print up to the edges of the paper (maybe not on all sizes). */
+    val borderless: Boolean = false,
+    /** Paper types that must be repeated in the URF page header. */
+    val urfMediaTypes: List<String> = emptyList(),
 ) {
     companion object {
+        val SIDES = listOf("top", "bottom", "left", "right")
+
         /** Above this, pages only get slower to render and send. */
         private const val MAX_USEFUL_DPI = 600
         private const val FALLBACK_DPI = 300
@@ -49,7 +65,7 @@ data class PrinterCaps(
             "media-left-margin-supported", "media-right-margin-supported",
             "media-top-margin-supported", "media-bottom-margin-supported",
             "printer-info", "printer-make-and-model", "printer-location",
-            "printer-uuid", "printer-uri-supported",
+            "printer-uuid", "printer-uri-supported", "media-type-supported", "media-col-supported",
         )
 
         fun from(r: IppResponse): PrinterCaps {
@@ -63,11 +79,15 @@ data class PrinterCaps(
                 .mapNotNull(PwgMedia::parse)
                 .sortedByDescending { it.keyword == default }    // stable: keeps the other order
 
-            val margin = listOf("left", "right", "top", "bottom").mapNotNull { side ->
-                // 0 is the borderless variant, which needs an explicit media-col to be selected.
+            val margins = SIDES.map { side ->
                 r.all("media-$side-margin-supported").mapNotNull { v -> v.takeIf { it.value.size == 4 }?.asInt() }
-                    .filter { it > 0 }.minOrNull()
-            }.maxOrNull() ?: FALLBACK_MARGIN
+            }
+            // 0 is the borderless variant, which has to be requested.
+            val margin = margins.mapNotNull { side -> side.filter { it > 0 }.minOrNull() }.maxOrNull() ?: FALLBACK_MARGIN
+
+            // Paper type and margins are requested with a "media-col".
+            val mediaCol = r.strings("media-col-supported")
+            val types = r.strings("media-type-supported").distinct().filter { it != "auto" }
 
             return PrinterCaps(
                 name = text(r, "printer-info") ?: text(r, "printer-make-and-model"),
@@ -83,6 +103,10 @@ data class PrinterCaps(
                 uuid = r.first("printer-uuid")?.takeIf { it.valueTag == IppTag.URI }?.asString()?.trim()?.ifEmpty { null },
                 path = r.strings("printer-uri-supported").firstOrNull { it.startsWith("ipp://") }
                     ?.substringAfter("://")?.substringAfter('/', ""),
+                mediaTypes = if ("media-type" in mediaCol && types.size > 1) types else emptyList(),
+                borderless = margins.all { 0 in it } && SIDES.all { "media-$it-margin" in mediaCol },
+                urfMediaTypes = urf.filter { it.startsWith("MT") }.flatMap { it.drop(2).split('-') }
+                    .mapNotNull { it.toIntOrNull()?.let(UrfFormat.MEDIA_TYPES::getOrNull) },
             )
         }
 

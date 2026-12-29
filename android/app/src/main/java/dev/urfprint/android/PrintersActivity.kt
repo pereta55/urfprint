@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import dev.urfprint.core.ipp.PrinterAddress
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -140,7 +141,10 @@ class PrintersActivity : AppCompatActivity() {
                     try {
                         val sheet = Rasterizer.Sheet.of(media.widthMils, media.heightMils, printer.dpi)
                         TestPage.write(urf, sheet, printer.color)
-                        IppClient.printJob(printer.uri, "URF test page", media.keyword, urf, pageCount = 1)
+                        IppClient.printJob(
+                            printer.uri, "URF test page", media, urf = urf, pageCount = 1,
+                            onCall = { it.timeout().timeout(2, TimeUnit.MINUTES) },
+                        )
                     } finally {
                         urf.delete()
                     }

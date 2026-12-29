@@ -18,6 +18,8 @@ object IppTag {
     const val OCTET_STRING = 0x30
     const val RESOLUTION = 0x32
     const val RANGE_OF_INTEGER = 0x33
+    const val BEGIN_COLLECTION = 0x34
+    const val END_COLLECTION = 0x37
     const val TEXT_WITHOUT_LANGUAGE = 0x41
     const val NAME_WITHOUT_LANGUAGE = 0x42
     const val KEYWORD = 0x44
@@ -25,6 +27,7 @@ object IppTag {
     const val CHARSET = 0x47
     const val NATURAL_LANGUAGE = 0x48
     const val MIME_MEDIA_TYPE = 0x49
+    const val MEMBER_NAME = 0x4A
 }
 
 /** IPP operation ids. */
@@ -109,11 +112,12 @@ class IppRequest(
     }
 
     /** First group with the mandatory charset/natural-language/printer-uri triple. */
-    fun operationGroup(printerUri: String, userName: String = "android"): IppRequest {
+    fun operationGroup(printerUri: String, jobId: Int? = null, userName: String = IppRequests.USER): IppRequest {
         group(IppTag.OPERATION_ATTRIBUTES)
         string(IppTag.CHARSET, "attributes-charset", "utf-8")
         string(IppTag.NATURAL_LANGUAGE, "attributes-natural-language", "en")
         string(IppTag.URI, "printer-uri", printerUri)
+        if (jobId != null) int("job-id", jobId)
         string(IppTag.NAME_WITHOUT_LANGUAGE, "requesting-user-name", userName)
         return this
     }
@@ -155,6 +159,25 @@ class IppRequest(
         v[0] = (lower ushr 24).toByte(); v[1] = (lower ushr 16).toByte(); v[2] = (lower ushr 8).toByte(); v[3] = lower.toByte()
         v[4] = (upper ushr 24).toByte(); v[5] = (upper ushr 16).toByte(); v[6] = (upper ushr 8).toByte(); v[7] = upper.toByte()
         return attr(IppTag.RANGE_OF_INTEGER, name, v)
+    }
+
+    /** A `collection` attribute: a group of named values, possibly nested. */
+    fun collection(name: String, members: CollectionBuilder.() -> Unit): IppRequest {
+        attr(IppTag.BEGIN_COLLECTION, name, ByteArray(0))
+        CollectionBuilder().members()
+        return attr(IppTag.END_COLLECTION, "", ByteArray(0))
+    }
+
+    /** Inside a collection the name of a member is itself a value (RFC 8010, section 3.1.6). */
+    inner class CollectionBuilder {
+        fun int(name: String, value: Int) { member(name); this@IppRequest.int("", value) }
+        fun keyword(name: String, value: String) { member(name); this@IppRequest.keyword("", value) }
+        fun collection(name: String, members: CollectionBuilder.() -> Unit) {
+            member(name)
+            this@IppRequest.collection("", members)
+        }
+
+        private fun member(name: String) { string(IppTag.MEMBER_NAME, "", name) }
     }
 
     /** Serialize header+attributes; appends the end-of-attributes tag exactly once. */
@@ -273,8 +296,17 @@ object IppDecoder {
     }
 }
 
-/** Convenience builders for the two operations the plugin needs. */
+/** What to print on, beyond the size, when the user has chosen it. */
+data class MediaOptions(
+    /** `media-type` keyword, or null for the printer's default. */
+    val type: String? = null,
+    val borderless: Boolean = false,
+)
+
+/** Convenience builders for the operations the plugin needs. */
 object IppRequests {
+    /** Printers let a job be cancelled only by the user who sent it. */
+    const val USER = "android"
 
     fun getPrinterAttributes(printerUri: String, requestId: Int, requested: List<String>? = null): IppRequest {
         val r = IppRequest(IppOperation.GET_PRINTER_ATTRIBUTES, requestId)
@@ -288,20 +320,42 @@ object IppRequests {
         requestId: Int,
         jobName: String,
         documentFormat: String,
-        media: String? = null,
-        copies: Int = 1,
-        sides: String? = null,
-        landscape: Boolean = false,
+        media: PwgMedia? = null,
+        options: MediaOptions = MediaOptions(),
     ): IppRequest {
         val r = IppRequest(IppOperation.PRINT_JOB, requestId)
         r.operationGroup(printerUri)
-        r.mime("document-format", documentFormat)
         r.name("job-name", jobName)
+        r.mime("document-format", documentFormat)
         r.group(IppTag.JOB_ATTRIBUTES)
-        if (copies > 1) r.int("copies", copies)
-        if (media != null) r.keyword("media", media)
-        if (sides != null) r.keyword("sides", sides)
-        if (landscape) r.int("orientation-requested", 5, IppTag.ENUM) // 5 = landscape
+        if (media != null && options == MediaOptions()) {
+            r.keyword("media", media.keyword)
+        } else if (media != null) {
+            // "media" and "media-col" exclude each other.
+            r.collection("media-col") {
+                collection("media-size") {
+                    int("x-dimension", media.width)
+                    int("y-dimension", media.height)
+                }
+                options.type?.let { keyword("media-type", it) }
+                if (options.borderless) for (side in PrinterCaps.SIDES) int("media-$side-margin", 0)
+            }
+        }
         return r
     }
+
+    fun getJobAttributes(printerUri: String, requestId: Int, jobId: Int): IppRequest =
+        IppRequest(IppOperation.GET_JOB_ATTRIBUTES, requestId)
+            .operationGroup(printerUri, jobId)
+            .keywords("requested-attributes", JobStatus.REQUESTED)
+
+    /** The unfinished jobs of the printer. */
+    fun getJobs(printerUri: String, requestId: Int): IppRequest =
+        IppRequest(IppOperation.GET_JOBS, requestId)
+            .operationGroup(printerUri)
+            .keyword("which-jobs", "not-completed")
+            .keywords("requested-attributes", listOf("job-id", "job-name", "job-originating-user-name"))
+
+    fun cancelJob(printerUri: String, requestId: Int, jobId: Int): IppRequest =
+        IppRequest(IppOperation.CANCEL_JOB, requestId).operationGroup(printerUri, jobId)
 }

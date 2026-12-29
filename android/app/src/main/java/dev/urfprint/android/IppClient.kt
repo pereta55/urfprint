@@ -3,14 +3,18 @@ package dev.urfprint.android
 import dev.urfprint.core.UrfEncoder
 import dev.urfprint.core.UrfFormat
 import dev.urfprint.core.ipp.IppDecoder
+import dev.urfprint.core.ipp.IppRequest
 import dev.urfprint.core.ipp.IppRequests
 import dev.urfprint.core.ipp.IppResponse
+import dev.urfprint.core.ipp.JobStatus
+import dev.urfprint.core.ipp.MediaOptions
 import dev.urfprint.core.ipp.PrinterAddress
 import dev.urfprint.core.ipp.PrinterCaps
+import dev.urfprint.core.ipp.PrinterStatus
+import dev.urfprint.core.ipp.PwgMedia
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
-import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Call
@@ -42,11 +46,11 @@ object IppClient {
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    // Printers with little memory accept data only as fast as they print, and may answer when the
-    // last pages are out. Some never answer.
+    // Printers with little memory accept data only as fast as they print, and stop when the paper
+    // runs out. It's up to the caller to decide when it has waited too long.
     private val printHttp = http.newBuilder()
-        .readTimeout(2, TimeUnit.MINUTES)
-        .writeTimeout(5, TimeUnit.MINUTES)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .writeTimeout(0, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -68,30 +72,34 @@ object IppClient {
 
     /** Get-Printer-Attributes. */
     private fun capabilities(uri: String): PrinterCaps {
-        val body = IppRequests.getPrinterAttributes(uri, requestIds.getAndIncrement(), PrinterCaps.REQUESTED).build()
-        return PrinterCaps.from(exchange(http.newCall(post(uri, body.toRequestBody(IPP)))))
+        return PrinterCaps.from(request(uri) { IppRequests.getPrinterAttributes(uri, it, PrinterCaps.REQUESTED) })
     }
 
     /**
      * Print-Job with [copies] collated copies of [urf], a complete URF file of [pageCount] pages.
      * Copies are repeated in the document, because support for the IPP attribute varies.
+     *
+     * Returns the id of the job. It blocks as long as the printer does, unless the call given to
+     * [onCall] is cancelled or has a timeout.
      */
     fun printJob(
         uri: String,
         jobName: String,
-        media: String?,
+        media: PwgMedia?,
+        options: MediaOptions = MediaOptions(),
         urf: File,
         pageCount: Int,
         copies: Int = 1,
         onCall: (Call) -> Unit = {},
         onProgress: (Float) -> Unit = {},
-    ) {
+    ): Int? {
         val head = IppRequests.printJob(
             printerUri = uri,
             requestId = requestIds.getAndIncrement(),
             jobName = jobName,
             documentFormat = "image/urf",
             media = media,
+            options = options,
         ).build() + UrfEncoder.fileHeader(pageCount * copies)
         val pagesLength = urf.length() - UrfFormat.FILE_HEADER_SIZE
 
@@ -120,12 +128,32 @@ object IppClient {
                 }
             }
         }
-        try {
-            exchange(printHttp.newCall(post(uri, body)).also(onCall))
-        } catch (e: SocketTimeoutException) {
-            throw IOException("The printer stopped responding", e)
-        }
+        val response = exchange(printHttp.newCall(post(uri, body)).also(onCall))
+        return response.first("job-id")?.asInt()?.takeIf { it > 0 }
     }
+
+    fun jobStatus(uri: String, jobId: Int): JobStatus =
+        JobStatus.from(request(uri) { IppRequests.getJobAttributes(uri, it, jobId) }, jobId)
+
+    fun printerStatus(uri: String): PrinterStatus =
+        PrinterStatus.from(request(uri) { IppRequests.getPrinterAttributes(uri, it, PrinterStatus.REQUESTED) })
+
+    fun cancelJob(uri: String, jobId: Int) {
+        request(uri) { IppRequests.cancelJob(uri, it, jobId) }
+    }
+
+    /** Ids of the unfinished jobs sent by this app with this name, oldest first. */
+    fun activeJobs(uri: String, jobName: String): List<Int> {
+        val r = request(uri) { IppRequests.getJobs(uri, it) }
+        val ids = r.ints("job-id")
+        val names = r.strings("job-name")
+        val users = r.strings("job-originating-user-name")
+        if (names.size != ids.size || users.size != ids.size) return emptyList()
+        return ids.filterIndexed { i, _ -> names[i] == jobName && users[i] == IppRequests.USER }.sorted()
+    }
+
+    private fun request(uri: String, build: (requestId: Int) -> IppRequest): IppResponse =
+        exchange(http.newCall(post(uri, build(requestIds.getAndIncrement()).build().toRequestBody(IPP))))
 
     private fun post(ippUri: String, body: RequestBody) = Request.Builder()
         .url(ippUri.replaceFirst("ipp://", "http://"))

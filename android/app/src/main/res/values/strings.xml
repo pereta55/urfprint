@@ -15,6 +15,43 @@
     <string name="test_sent">Test page sent to %1$s</string>
     <string name="test_failed">Test page failed: %1$s</string>
     <string name="printer_busy">Printer is busy, waiting…</string>
-    <string name="waiting_for_printer">Waiting for the printer to confirm…</string>
     <string name="printer_removed">This printer is no longer configured</string>
+
+    <string name="sent">Sent to the printer</string>
+    <string name="printing_page">Printing page %1$d of %2$d</string>
+    <string name="not_responding">The printer stopped responding</string>
+    <string name="canceled_by_printer">The job was cancelled on the printer</string>
+    <string name="aborted_by_printer">The printer gave up on the job (%1$s)</string>
+
+    <string name="problem_media">Out of paper</string>
+    <string name="problem_jam">Paper jam</string>
+    <string name="problem_open">A cover is open</string>
+    <string name="problem_toner">Out of toner or ink</string>
+    <string name="problem_waste">The waste container is full</string>
+    <string name="problem_tray">The paper tray is missing</string>
+    <string name="problem_output">The output tray is full</string>
+    <string name="problem_fuser">The fuser has a temperature problem</string>
+    <string name="problem_paused">The printer is paused</string>
+    <string name="problem_other">The printer needs attention</string>
+
+    <string name="options_title">Printer options</string>
+    <string name="no_options">This printer has no more options.</string>
+    <string name="paper_type">Paper type</string>
+    <string name="borderless">Borderless (enlarges the page slightly)</string>
+    <string name="paper_auto">Printer default</string>
+    <string name="paper_plain">Plain paper</string>
+    <string name="paper_thick">Thick paper</string>
+    <string name="paper_thin">Thin paper</string>
+    <string name="paper_bond">Bond paper</string>
+    <string name="paper_colored">Coloured paper</string>
+    <string name="paper_letterhead">Letterhead</string>
+    <string name="paper_envelope">Envelope</string>
+    <string name="paper_labels">Labels</string>
+    <string name="paper_cardstock">Card stock</string>
+    <string name="paper_transparency">Transparency</string>
+    <string name="paper_matte">Matte photo paper</string>
+    <string name="paper_satin">Satin photo paper</string>
+    <string name="paper_semi_gloss">Semi-gloss photo paper</string>
+    <string name="paper_glossy">Glossy photo paper</string>
+    <string name="paper_high_gloss">High-gloss photo paper</string>
 </resources>

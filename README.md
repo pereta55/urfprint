@@ -41,10 +41,20 @@ What it does:
 * Pages are fitted to the paper; landscape pages are turned. They are rendered in bands, so that
   600 dpi doesn't need hundreds of MB.
 * Copies are repeated in the document, as `copies` support varies between printers.
-* If the printer is busy, the job is retried every 10 seconds for 5 minutes. If it
-  stops answering, the job fails after 2 minutes.
+* The notification follows the job until the last page is printed, and tells what the printer needs:
+  paper, toner, a closed cover. The job goes on by itself once that's solved.
+* Cancelling works at any time: the printer is asked to drop the job, even if it's already printing.
+* *More options* in the print dialog has the paper type and borderless printing, if the printer
+  offers them. Borderless enlarges the page until its margins fall outside the paper.
+* If the printer is busy, the job is retried every 10 seconds for 5 minutes. If it stops answering
+  while receiving a job, the job fails after 2 minutes. If it was waiting for something, like paper,
+  and can't be reached any more, the job fails after an hour.
 
-Not supported: two‑sided printing, TLS (`ipps://`), printer authentication, borderless printing.
+Not supported: two‑sided printing, TLS (`ipps://`), printer authentication. There's no setting for the
+quality, because both known printers offer only the normal one.
+
+The progress, the printer's problems, cancelling and *More options* have only been tested with
+imitations of the printers. The Epson hasn't been tried at all.
 
 ## Build & test (host)
 
