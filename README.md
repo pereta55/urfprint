@@ -53,8 +53,8 @@ What it does:
 Not supported: two‑sided printing, TLS (`ipps://`), printer authentication. There's no setting for the
 quality, because both known printers offer only the normal one.
 
-The progress, the printer's problems, cancelling and *More options* have only been tested with
-imitations of the printers. The Epson XP‑205 hasn't been tried.
+The printer's problems, cancelling and *More options* have only been tested with imitations of the
+printers. The Epson XP‑205 hasn't been tried.
 
 ## Build & test (host)
 

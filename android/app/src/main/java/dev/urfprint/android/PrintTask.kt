@@ -28,7 +28,7 @@ import okhttp3.Call
  * One print job, from Android's queue to the last page on paper.
  *
  * It runs on the main thread, which the methods of [PrintJob] require, except for the blocks in
- * [Dispatchers.IO]. Times are in uptime, which stops while the phone sleeps, like the task does.
+ * [Dispatchers.IO].
  */
 class PrintTask(
     private val service: PrintService,
@@ -142,7 +142,8 @@ class PrintTask(
 
     /**
      * Run [send], and when it makes no progress ask the printer why. If there's a reason, like
-     * missing paper, wait for as long as it takes. If there's none, give up after a while.
+     * missing paper, wait for as long as it takes. If there's none, give up after a while (of
+     * uptime: while the phone sleeps nothing can be sent).
      */
     private suspend fun watched(send: suspend () -> Int?): Int? = coroutineScope {
         var gaveUp = false
@@ -182,25 +183,33 @@ class PrintTask(
 
     // ---------------------------------------------------------------- printing
 
-    /** Returns when the job is printed, or when there's no way to know more. Throws if it failed. */
+    /**
+     * Returns when the job is printed, or when there's no way to know more. Throws if it failed.
+     *
+     * The phone may sleep or change network meanwhile. So silence is measured in real time, but
+     * believed only after some attempts, because the first ones after waking up can fail.
+     */
     private suspend fun followUntilPrinted(pages: Int) {
         val id = jobId ?: return
-        var lastAnswer = SystemClock.uptimeMillis()
+        var lastAnswer = SystemClock.elapsedRealtime()
+        var failures = 0
         var idleSince: Long? = null
         while (true) {
-            val now = SystemClock.uptimeMillis()
             val job = withContext(Dispatchers.IO) { jobStatus(id) }
+            val now = SystemClock.elapsedRealtime()
             if (job == null) {
+                failures++
                 val silence = now - lastAnswer
-                if (silence > LOST_MS) throw IOException(service.getString(R.string.not_responding))
-                if (silence > GIVE_UP_MS) {
+                if (failures >= MIN_FAILURES && silence > UNTRACKED_MS) {
                     // The printer has the job, so it isn't a failure, unless it was waiting for
                     // something: then the user may be out buying paper, with the phone.
                     if (blockedBy == null) return Unit.also { Log.w(TAG, "lost track of job $id") }
+                    if (silence > LOST_MS) throw IOException(service.getString(R.string.not_responding))
                     block(service.getString(R.string.not_responding))
                 }
             } else {
                 lastAnswer = now
+                failures = 0
                 when (job.state) {
                     JobStatus.State.COMPLETED, JobStatus.State.GONE -> return
                     JobStatus.State.CANCELED -> throw IOException(service.getString(R.string.canceled_by_printer))
@@ -313,6 +322,8 @@ class PrintTask(
         private const val QUIET_MS = 10_000L
         private const val IDLE_MS = 60_000L
         private const val GIVE_UP_MS = 120_000L
+        private const val UNTRACKED_MS = 30_000L
+        private const val MIN_FAILURES = 3
         private const val SLOW_POLL_MS = 30_000L
         private const val LOST_MS = 3_600_000L
     }
