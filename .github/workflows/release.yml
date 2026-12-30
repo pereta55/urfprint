@@ -1,0 +1,92 @@
+# Builds, signs and publishes the APK, so that anyone can check that it comes from this code.
+#
+# To release: raise versionCode and versionName, commit, then push a tag like v0.2.1. The result is a
+# draft: publish it by hand on GitHub. Started by hand from the Actions page, it's a dry run: it does
+# all but keep the APK.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash        # stops at failures inside pipes too
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    environment: release        # has the signing key
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: grep -qF "versionName = \"${GITHUB_REF_NAME#v}\"" android/app/build.gradle.kts
+
+      - name: Test
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew :core:test
+          ./gradlew -p android :app:lintRelease
+
+      - name: Build and sign
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_PASSWORD: ${{ secrets.RELEASE_PASSWORD }}
+          RELEASE_KEY_ALIAS: urfprint
+          RELEASE_KEYSTORE: ${{ runner.temp }}/release.jks
+        run: |
+          trap 'rm -f "$RELEASE_KEYSTORE"' EXIT
+          base64 -d <<< "$RELEASE_KEYSTORE_BASE64" > "$RELEASE_KEYSTORE"
+          ./gradlew --no-daemon -p android :app:assembleRelease
+
+      - name: Check the signature
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          mkdir dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/urfprint-$version.apk"
+          signer=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/*.apk |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "Signed by $signer"
+          # The key that the README promises.
+          [ -n "$signer" ] && grep -qF "$signer" README.md
+          (cd dist && sha256sum *.apk | tee SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
+
+  # Apart from the build, so that Gradle and its plugins never have write access.
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" --name dist --dir dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.apk
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes dist/*

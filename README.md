@@ -76,17 +76,34 @@ mutool draw -q -r 360 -c gray -F pnm -o testdata/refs/text_a4-%d.pgm testdata/te
 mutool draw -q -r 360 -c gray -F pwg -o testdata/refs/text_a4.pwg     testdata/text_a4.pdf
 ```
 
+## Install
+
+Releases are built and signed by [GitHub Actions](.github/workflows/release.yml) from the code of their
+tag. To check that an APK really comes from there, with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify urfprint-*.apk --repo pereta55/urfprint
+```
+
+All releases are signed with the same key. Its certificate has this SHA‑256 fingerprint
+(`apksigner verify --print-certs`):
+
+```
+c7d6eeee6021bed1dbdbf9c6ee178e90502dba5029f0f4ad27739837569504ea
+```
+
 ## Build the Android app
 
 Needs the Android SDK and `ANDROID_HOME`. The `android/` module compiles the `core/` sources directly,
 so there is no publishing step.
 
 ```sh
-./gradlew -p android :app:assembleRelease
-adb install android/app/build/outputs/apk/release/app-release.apk
+./gradlew -p android :app:assembleLocal
+adb install android/app/build/outputs/apk/local/app-local.apk
 ```
 
-To sign the release, create `android/key.properties` (ignored by git) with `storeFile`,
+This is the `local` variant, *URF Print (local)*: it has its own application id, so it can be installed
+next to the released one. To sign it, create `android/key.properties` (ignored by git) with `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword`. Without it the APK is unsigned.
 
 Then open *URF Print*, add the printer's IP (e.g. `192.168.1.39`) and use **Print test page**. After
