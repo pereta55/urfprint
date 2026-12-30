@@ -78,6 +78,10 @@ mutool draw -q -r 360 -c gray -F pwg -o testdata/refs/text_a4.pwg     testdata/t
 
 ## Install
 
+Download the APK from the [latest release](https://github.com/pereta55/urfprint/releases/latest) and open
+it on the phone (Android 7 or later). Then open *URF Print* and add the printer's IP address, or let
+the print dialog find it.
+
 Releases are built and signed by [GitHub Actions](.github/workflows/release.yml) from the code of their
 tag. To check that an APK really comes from there, with the [GitHub CLI](https://cli.github.com):
 
